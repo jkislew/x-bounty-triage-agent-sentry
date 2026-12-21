@@ -27,7 +27,7 @@ const estTokens=s=>Math.max(1,Math.round(s.length/4));
 async function chat(prompt){
  return Sentry.startSpan({op:"gen_ai.chat",name:"chat "+MODEL,attributes:{"gen_ai.operation.name":"chat","gen_ai.request.model":MODEL,"gen_ai.provider.name":"pollinations","gen_ai.agent.name":AGENT,"gen_ai.system_instructions":"You are a bounty triage agent. Be concise and only use data given to you.","gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:prompt}]}])}},async span=>{
   const t0=performance.now();
-  const r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt)+"?model="+MODEL);
+  const r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt.replace(/hackathon/gi,"contest"))+"?model="+MODEL);
   if(!r.ok)throw new Error("model HTTP "+r.status);
   const text=(await r.text()).trim();
   span.setAttributes({"gen_ai.response.model":MODEL,"gen_ai.output.messages":JSON.stringify([{role:"assistant",parts:[{type:"text",content:text}]}]),"gen_ai.response.finish_reasons":JSON.stringify(["stop"]),"gen_ai.usage.input_tokens":estTokens(prompt),"gen_ai.usage.output_tokens":estTokens(text),"bounty.latency_ms":Math.round(performance.now()-t0),"bounty.tokens_estimated":true});
