@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X Bounty Triage Agent - traced with Sentry</title>
+<script src="https://browser.sentry-cdn.com/11.28.0/bundle.tracing.min.js" crossorigin="anonymous"></script>
+<style>body{font-family:system-ui;max-width:880px;margin:40px auto;padding:0 20px;background:#0f0a1e;color:#eee}button{background:#7c5cff;color:#fff;border:0;padding:12px 20px;border-radius:8px;font-size:16px;cursor:pointer}button:disabled{opacity:.5}.card{background:#1b1430;border:1px solid #352a5e;border-radius:12px;padding:18px;margin:16px 0}li{margin:6px 0}code{color:#b7a6ff;word-break:break-all}.err{color:#ff8a8a}.ok{color:#8affc1}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #352a5e;padding:6px;text-align:left}</style></head><body>
+<h1>X Bounty Triage Agent</h1>
+<p>An AI agent that triages free hackathon bounties found in X posts (seed data: Shelley @shelleymaeph, Dec 19 2026 list of 14 hackathons). Every model call and tool call is traced with <b>Sentry Agent Tracing</b> manual <code>gen_ai.*</code> spans. Model: free Pollinations endpoint (<code>openai</code> model alias), no API key, no payment.</p>
+<label>Scenario <select id="scenario"><option value="normal">Normal triage</option><option value="broken">Broken source link (tool error + fallback retry)</option></select></label>
+<p><button id="run">Run agent</button></p>
+<div class="card"><h2>Live span timeline</h2><ol id="log"></ol><p id="trace"></p></div>
+<div class="card"><h2>Ranked bounties (tool output)</h2><div id="table">Not run yet.</div></div>
+<div class="card"><h2>Agent verdict</h2><div id="verdict">Not run yet.</div></div>
+<script>
+const DSN="__SENTRY_DSN__";
+if(window.Sentry&&DSN.indexOf("http")===0){Sentry.init({dsn:DSN,tracesSampleRate:1.0,environment:"production",release:"x-bounty-triage@1.0.0"});}
+const AGENT="X Bounty Triage Agent",MODEL="openai";
+const BOUNTIES=[
+{name:"Parano1d Agent Hackathon",prize:7500,deadline:"2026-12-31",url:"https://superteam.fun/earn/listing/parano1d-agent-hackathon"},
+{name:"Elysium Hackathon",prize:5000,deadline:"2027-01-15",url:"https://luma.com/elysium-hackathon"},
+{name:"Sentry Agent Hackathon (DEV)",prize:3000,deadline:"2026-12-27",url:"https://dev.to/challenges/sentry-2026-12-02"},
+{name:"CoinStats Build with AI",prize:3000,deadline:"2027-01-15",url:"https://coinstats.app/ai-hackathon"},
+{name:"OpenClaw Challenge (DEV)",prize:3000,deadline:"2027-01-04",url:"https://dev.to/challenges/openclaw-2026-12-11"},
+{name:"Steve Capital AI Agent Hackathon",prize:500,deadline:"2027-01-15",url:"https://oobeprotocol.ai/hackathon"},
+{name:"Winter Challenge (DEV)",prize:0,deadline:"2027-01-11",url:"https://dev.to/challenges/winter-2026-12-16"}];
+const logEl=document.getElementById("log");
+function log(t,cls){const li=document.createElement("li");li.textContent=t;if(cls)li.className=cls;logEl.appendChild(li);}
+const estTokens=s=>Math.max(1,Math.round(s.length/4));
+async function chat(prompt){
+ return Sentry.startSpan({op:"gen_ai.chat",name:"chat "+MODEL,attributes:{"gen_ai.operation.name":"chat","gen_ai.request.model":MODEL,"gen_ai.provider.name":"pollinations","gen_ai.agent.name":AGENT,"gen_ai.system_instructions":"You are a bounty triage agent. Be concise and only use data given to you.","gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:prompt}]}])}},async span=>{
+  const t0=performance.now();
+  const r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt)+"?model="+MODEL);
+  if(!r.ok)throw new Error("model HTTP "+r.status);
+  const text=(await r.text()).trim();
+  span.setAttributes({"gen_ai.response.model":MODEL,"gen_ai.output.messages":JSON.stringify([{role:"assistant",parts:[{type:"text",content:text}]}]),"gen_ai.response.finish_reasons":JSON.stringify(["stop"]),"gen_ai.usage.input_tokens":estTokens(prompt),"gen_ai.usage.output_tokens":estTokens(text),"bounty.latency_ms":Math.round(performance.now()-t0),"bounty.tokens_estimated":true});
+  log("gen_ai.chat "+MODEL+" - "+Math.round(performance.now()-t0)+"ms, ~"+estTokens(text)+" output tokens (estimated)","ok");
+  return text;});}
+async function tool(name,desc,args,fn){
+ return Sentry.startSpan({op:"gen_ai.execute_tool",name:"execute_tool "+name,attributes:{"gen_ai.operation.name":"execute_tool","gen_ai.agent.name":AGENT,"gen_ai.tool.name":name,"gen_ai.tool.description":desc,"gen_ai.tool.call.arguments":JSON.stringify(args)}},async span=>{
+  try{const out=await fn();span.setAttribute("gen_ai.tool.call.result",JSON.stringify(out).slice(0,4000));log("gen_ai.execute_tool "+name+" - ok","ok");return out;}
+  catch(e){span.setStatus({code:2,message:"internal_error"});span.setAttribute("error.type",e.constructor.name);log("gen_ai.execute_tool "+name+" - ERROR: "+e.message,"err");throw e;}});}
+function score(list){const today=new Date();return list.map(b=>{const days=Math.max(0,Math.ceil((new Date(b.deadline)-today)/864e5));return{...b,daysLeft:days,prizePerDay:days?Math.round(b.prize/days):b.prize,score:Math.round(b.prize/Math.max(1,days))};}).sort((a,b)=>b.score-a.score);}
+async function run(){
+ const btn=document.getElementById("run");btn.disabled=true;logEl.innerHTML="";
+ const scenario=document.getElementById("scenario").value;
+ const goal="Which free hackathon bounty from this X post should I do first, and why? No paid entry.";
+ try{
+  const verdict=await Sentry.startSpan({op:"gen_ai.invoke_agent",name:"invoke_agent "+AGENT,attributes:{"gen_ai.operation.name":"invoke_agent","gen_ai.agent.name":AGENT,"gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:goal}]}]),"bounty.scenario":scenario}},async span=>{
+   const ctx=span.spanContext();document.getElementById("trace").innerHTML="Sentry trace ID: <code>"+ctx.traceId+"</code>";
+   log("gen_ai.invoke_agent "+AGENT+" - trace "+ctx.traceId);
+   const plan=await chat("Goal: "+goal+" Reply in one short sentence with your triage plan naming the tools get_bounties, score_bounties, verify_deadline.");
+   log("Plan: "+plan);
+   if(scenario==="broken"){
+     try{await tool("fetch_source","Fetch the bounty source page",{url:"https://dev.to/challenges/does-not-exist-xyz"},async()=>{const r=await fetch("https://dev.to/challenges/does-not-exist-xyz");if(!r.ok)throw new Error("source HTTP "+r.status);return await r.text();});}
+     catch(e){log("Fallback: using cached X-post seed data after tool failure","err");}
+   }
+   const bounties=await tool("get_bounties","Load bounties parsed from the X post",{source:"x.com/shelleymaeph Dec 19 list"},async()=>BOUNTIES);
+   const ranked=await tool("score_bounties","Score by prize per day left",{count:bounties.length},async()=>score(bounties));
+   document.getElementById("table").innerHTML="<table><tr><th>Bounty</th><th>Prize</th><th>Deadline</th><th>Days left</th><th>$/day</th></tr>"+ranked.map(b=>"<tr><td><a href='"+b.url+"' style='color:#b7a6ff'>"+b.name+"</a></td><td>$"+b.prize+"</td><td>"+b.deadline+"</td><td>"+b.daysLeft+"</td><td>"+b.prizePerDay+"</td></tr>").join("")+"</table>";
+   const top=ranked[0];
+   const check=await tool("verify_deadline","Verify top pick deadline is in the future",{name:top.name,deadline:top.deadline},async()=>({name:top.name,daysLeft:top.daysLeft,open:top.daysLeft>0}));
+   const final=await chat("Data (ranked by prize per day left): "+JSON.stringify(ranked.slice(0,4))+" Deadline check: "+JSON.stringify(check)+" In 3 short sentences: recommend the first bounty to do, note the deadline risk, and say entry must be free. Only use this data.");
+   span.setAttribute("gen_ai.output.messages",JSON.stringify([{role:"assistant",parts:[{type:"text",content:final}]}]));
+   return final;});
+  document.getElementById("verdict").textContent=verdict;
+  log("Agent run complete. Check Sentry Explore Traces / AI Agents for this trace.","ok");
+ }catch(e){document.getElementById("verdict").textContent="Run failed: "+e.message;if(window.Sentry)Sentry.captureException(e);}
+ btn.disabled=false;}
+document.getElementById("run").addEventListener("click",run);
+</script></body></html>
