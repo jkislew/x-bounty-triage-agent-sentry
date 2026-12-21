@@ -1,9 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>X Bounty Triage Agent - traced with Sentry</title>
-<script src="https://browser.sentry-cdn.com/11.28.0/bundle.tracing.min.js" crossorigin="anonymous"></script>
+<script src="https://browser.sentry-cdn.com/11.28.0/bundle.tracing.min.js" crossorigin="anonymous"></script><script src="https://js.puter.com/v2/"></script>
 <style>body{font-family:system-ui;max-width:880px;margin:40px auto;padding:0 20px;background:#0f0a1e;color:#eee}button{background:#7c5cff;color:#fff;border:0;padding:12px 20px;border-radius:8px;font-size:16px;cursor:pointer}button:disabled{opacity:.5}.card{background:#1b1430;border:1px solid #352a5e;border-radius:12px;padding:18px;margin:16px 0}li{margin:6px 0}code{color:#b7a6ff;word-break:break-all}.err{color:#ff8a8a}.ok{color:#8affc1}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #352a5e;padding:6px;text-align:left}</style></head><body>
 <h1>X Bounty Triage Agent</h1>
-<p>An AI agent that triages free hackathon bounties found in X posts (seed data: Shelley @shelleymaeph, Dec 19 2026 list of 14 hackathons). Every model call and tool call is traced with <b>Sentry Agent Tracing</b> manual <code>gen_ai.*</code> spans. Model: free Pollinations endpoint (<code>openai</code> model alias), no API key, no payment.</p>
+<p>An AI agent that triages free hackathon bounties found in X posts (seed data: Shelley @shelleymaeph, Dec 19 2026 list of 14 hackathons). Every model call and tool call is traced with <b>Sentry Agent Tracing</b> manual <code>gen_ai.*</code> spans. Model: <code>gpt-6-luna</code> via Puter.js guest free tier, no API key, no payment.</p>
 <label>Scenario <select id="scenario"><option value="normal">Normal triage</option><option value="broken">Broken source link (tool error + fallback retry)</option></select></label>
 <p><button id="run">Run agent</button></p>
 <div class="card"><h2>Live span timeline</h2><ol id="log"></ol><p id="trace"></p></div>
@@ -12,7 +12,7 @@
 <script>
 const DSN="https://5f2134ef0cf35aa7a3245a4a73c2238e@o4512637981294592.ingest.us.sentry.io/4512637991387136";
 if(window.Sentry&&DSN.indexOf("http")===0){Sentry.init({dsn:DSN,tracesSampleRate:1.0,environment:"production",release:"x-bounty-triage@1.0.0"});}
-const AGENT="X Bounty Triage Agent",MODEL="openai";
+const AGENT="X Bounty Triage Agent",MODEL="gpt-6-luna";
 const BOUNTIES=[
 {name:"Parano1d Agent Hackathon",prize:7500,deadline:"2026-12-31",url:"https://superteam.fun/earn/listing/parano1d-agent-hackathon"},
 {name:"Elysium Hackathon",prize:5000,deadline:"2027-01-15",url:"https://luma.com/elysium-hackathon"},
@@ -25,11 +25,11 @@ const logEl=document.getElementById("log");
 function log(t,cls){const li=document.createElement("li");li.textContent=t;if(cls)li.className=cls;logEl.appendChild(li);}
 const estTokens=s=>Math.max(1,Math.round(s.length/4));
 async function chat(prompt){
- return Sentry.startSpan({op:"gen_ai.chat",name:"chat "+MODEL,attributes:{"gen_ai.operation.name":"chat","gen_ai.request.model":MODEL,"gen_ai.provider.name":"pollinations","gen_ai.agent.name":AGENT,"gen_ai.system_instructions":"You are a bounty triage agent. Be concise and only use data given to you.","gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:prompt}]}])}},async span=>{
+ return Sentry.startSpan({op:"gen_ai.chat",name:"chat "+MODEL,attributes:{"gen_ai.operation.name":"chat","gen_ai.request.model":MODEL,"gen_ai.provider.name":"puter","gen_ai.agent.name":AGENT,"gen_ai.system_instructions":"You are a bounty triage agent. Be concise and only use data given to you.","gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:prompt}]}])}},async span=>{
   const t0=performance.now();
-  let r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt.replace(/hackathon/gi,"contest"))+"?model="+MODEL);
-  let attempt=0;while(!r.ok&&attempt<2){attempt++;log("Model HTTP "+r.status+" - free-tier limit, backing off 50s, retry "+attempt,"err");span.setAttribute("bounty.retry_attempt",attempt);await new Promise(res=>setTimeout(res,50000));r=await fetch("https://text.pollinations.ai/"+encodeURIComponent(prompt.replace(/hackathon/gi,"contest"))+"?model="+MODEL);}if(!r.ok)throw new Error("model HTTP "+r.status);
-  const text=(await r.text()).trim();
+  const resp=await puter.ai.chat(prompt,{model:MODEL});const text=String(resp&&resp.message?resp.message.content:resp).trim();if(resp&&resp.usage){span.setAttributes({"gen_ai.usage.input_tokens":resp.usage.prompt_tokens||estTokens(prompt),"gen_ai.usage.output_tokens":resp.usage.completion_tokens||estTokens(text)});}
+  /* provider: Puter guest free tier, no API key */
+  
   span.setAttributes({"gen_ai.response.model":MODEL,"gen_ai.output.messages":JSON.stringify([{role:"assistant",parts:[{type:"text",content:text}]}]),"gen_ai.response.finish_reasons":JSON.stringify(["stop"]),"gen_ai.usage.input_tokens":estTokens(prompt),"gen_ai.usage.output_tokens":estTokens(text),"bounty.latency_ms":Math.round(performance.now()-t0),"bounty.tokens_estimated":true});
   log("gen_ai.chat "+MODEL+" - "+Math.round(performance.now()-t0)+"ms, ~"+estTokens(text)+" output tokens (estimated)","ok");
   return text;});}
