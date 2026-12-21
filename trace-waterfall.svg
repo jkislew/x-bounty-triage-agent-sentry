@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" font-family="system-ui,sans-serif">
+<rect width="1200" height="520" fill="#0f0a1e"/>
+<text x="40" y="55" fill="#ffffff" font-size="30" font-weight="700">Sentry trace a3eae41a — X Bounty Triage Agent</text>
+<text x="40" y="88" fill="#b7a6ff" font-size="17">2.78 min total · 2 LLM calls · 4 tool calls · 198 estimated tokens · 0 errors (Agents view, Dec 21 2026)</text>
+<g font-size="18" fill="#eee">
+<text x="40" y="145">gen_ai.invoke_agent</text><rect x="330" y="125" width="800" height="26" rx="6" fill="#7c5cff"/><text x="1140" y="145" text-anchor="end">2.78m</text>
+<text x="40" y="195">execute_tool load_model</text><rect x="330" y="175" width="620" height="26" rx="6" fill="#f5a623"/><text x="960" y="195">2.16m — 78% of run</text>
+<text x="40" y="245">gen_ai.chat (plan)</text><rect x="955" y="225" width="98" height="26" rx="6" fill="#4ade80"/><text x="1065" y="245">20.53s</text>
+<text x="40" y="295">execute_tool get_bounties</text><rect x="1055" y="275" width="6" height="26" rx="3" fill="#60a5fa"/><text x="1070" y="295">~1ms</text>
+<text x="40" y="345">execute_tool score_bounties</text><rect x="1062" y="325" width="6" height="26" rx="3" fill="#60a5fa"/><text x="1077" y="345">~1ms</text>
+<text x="40" y="395">execute_tool verify_deadline</text><rect x="1069" y="375" width="6" height="26" rx="3" fill="#60a5fa"/><text x="1084" y="395">~1ms</text>
+<text x="40" y="445">gen_ai.chat (verdict)</text><rect x="1076" y="425" width="54" height="26" rx="6" fill="#4ade80"/><text x="1065" y="445" text-anchor="end">16.17s</text>
+</g>
+<text x="40" y="500" fill="#9a8fc7" font-size="15">Diagram drawn from the real span durations shown in Sentry Explore &gt; Traces/Agents for trace a3eae41aaa1041ffa57f5b2760d44b9c. Cold-start model download dominates; tools are ~1ms.</text>
+</svg>
