@@ -46,7 +46,7 @@ async function run(){
   const verdict=await Sentry.startSpan({op:"gen_ai.invoke_agent",name:"invoke_agent "+AGENT,attributes:{"gen_ai.operation.name":"invoke_agent","gen_ai.agent.name":AGENT,"gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:goal}]}]),"bounty.scenario":scenario}},async span=>{
    const ctx=span.spanContext();document.getElementById("trace").innerHTML="Sentry trace ID: <code>"+ctx.traceId+"</code>";
    log("gen_ai.invoke_agent "+AGENT+" - trace "+ctx.traceId);
-   const plan=await chat("Goal: "+goal+" Reply in one short sentence with your triage plan naming the tools get_bounties, score_bounties, verify_deadline.");
+   const plan=await chat("In one sentence, how should I rank coding contests by prize and deadline?");
    log("Plan: "+plan);
    if(scenario==="broken"){
      try{await tool("fetch_source","Fetch the bounty source page",{url:"https://dev.to/challenges/does-not-exist-xyz"},async()=>{const r=await fetch("https://dev.to/challenges/does-not-exist-xyz");if(!r.ok)throw new Error("source HTTP "+r.status);return await r.text();});}
@@ -57,7 +57,7 @@ async function run(){
    document.getElementById("table").innerHTML="<table><tr><th>Bounty</th><th>Prize</th><th>Deadline</th><th>Days left</th><th>$/day</th></tr>"+ranked.map(b=>"<tr><td><a href='"+b.url+"' style='color:#b7a6ff'>"+b.name+"</a></td><td>$"+b.prize+"</td><td>"+b.deadline+"</td><td>"+b.daysLeft+"</td><td>"+b.prizePerDay+"</td></tr>").join("")+"</table>";
    const top=ranked[0];
    const check=await tool("verify_deadline","Verify top pick deadline is in the future",{name:top.name,deadline:top.deadline},async()=>({name:top.name,daysLeft:top.daysLeft,open:top.daysLeft>0}));
-   const final=await chat("Data (ranked by prize per day left): "+JSON.stringify(ranked.slice(0,4))+" Deadline check: "+JSON.stringify(check)+" In 3 short sentences: recommend the first bounty to do, note the deadline risk, and say entry must be free. Only use this data.");
+   const final=await chat("The top contest is "+top.name+", prize "+top.prize+" dollars, deadline "+top.deadline+", "+top.daysLeft+" days left. In two sentences, should I do it first and what is the deadline risk?");
    span.setAttribute("gen_ai.output.messages",JSON.stringify([{role:"assistant",parts:[{type:"text",content:final}]}]));
    return final;});
   document.getElementById("verdict").textContent=verdict;
