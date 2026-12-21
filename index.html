@@ -1,9 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>X Bounty Triage Agent - traced with Sentry</title>
-<script src="https://browser.sentry-cdn.com/11.28.0/bundle.tracing.min.js" crossorigin="anonymous"></script><script src="https://js.puter.com/v2/"></script>
+<script src="https://browser.sentry-cdn.com/11.28.0/bundle.tracing.min.js" crossorigin="anonymous"></script>
 <style>body{font-family:system-ui;max-width:880px;margin:40px auto;padding:0 20px;background:#0f0a1e;color:#eee}button{background:#7c5cff;color:#fff;border:0;padding:12px 20px;border-radius:8px;font-size:16px;cursor:pointer}button:disabled{opacity:.5}.card{background:#1b1430;border:1px solid #352a5e;border-radius:12px;padding:18px;margin:16px 0}li{margin:6px 0}code{color:#b7a6ff;word-break:break-all}.err{color:#ff8a8a}.ok{color:#8affc1}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #352a5e;padding:6px;text-align:left}</style></head><body>
 <h1>X Bounty Triage Agent</h1>
-<p>An AI agent that triages free hackathon bounties found in X posts (seed data: Shelley @shelleymaeph, Dec 19 2026 list of 14 hackathons). Every model call and tool call is traced with <b>Sentry Agent Tracing</b> manual <code>gen_ai.*</code> spans. Model: <code>gpt-6-luna</code> via Puter.js guest free tier, no API key, no payment.</p>
+<p>An AI agent that triages free hackathon bounties found in X posts (seed data: Shelley @shelleymaeph, Dec 19 2026 list of 14 hackathons). Every model call and tool call is traced with <b>Sentry Agent Tracing</b> manual <code>gen_ai.*</code> spans. Model: <code>Qwen2.5-0.5B-Instruct</code> running locally in your browser via Transformers.js (q4f16, WebGPU/WASM), no API key, no payment. First run downloads weights.</p>
 <label>Scenario <select id="scenario"><option value="normal">Normal triage</option><option value="broken">Broken source link (tool error + fallback retry)</option></select></label>
 <p><button id="run">Run agent</button></p>
 <div class="card"><h2>Live span timeline</h2><ol id="log"></ol><p id="trace"></p></div>
@@ -12,7 +12,7 @@
 <script>
 const DSN="https://5f2134ef0cf35aa7a3245a4a73c2238e@o4512637981294592.ingest.us.sentry.io/4512637991387136";
 if(window.Sentry&&DSN.indexOf("http")===0){Sentry.init({dsn:DSN,tracesSampleRate:1.0,environment:"production",release:"x-bounty-triage@1.0.0"});}
-const AGENT="X Bounty Triage Agent",MODEL="gpt-6-luna";
+const AGENT="X Bounty Triage Agent",MODEL="Qwen2.5-0.5B-Instruct";
 const BOUNTIES=[
 {name:"Parano1d Agent Hackathon",prize:7500,deadline:"2026-12-31",url:"https://superteam.fun/earn/listing/parano1d-agent-hackathon"},
 {name:"Elysium Hackathon",prize:5000,deadline:"2027-01-15",url:"https://luma.com/elysium-hackathon"},
@@ -24,11 +24,11 @@ const BOUNTIES=[
 const logEl=document.getElementById("log");
 function log(t,cls){const li=document.createElement("li");li.textContent=t;if(cls)li.className=cls;logEl.appendChild(li);}
 const estTokens=s=>Math.max(1,Math.round(s.length/4));
-async function chat(prompt){
- return Sentry.startSpan({op:"gen_ai.chat",name:"chat "+MODEL,attributes:{"gen_ai.operation.name":"chat","gen_ai.request.model":MODEL,"gen_ai.provider.name":"puter","gen_ai.agent.name":AGENT,"gen_ai.system_instructions":"You are a bounty triage agent. Be concise and only use data given to you.","gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:prompt}]}])}},async span=>{
+let _gen=null;async function ensureModel(){if(_gen)return _gen;log("Loading local model Qwen2.5-0.5B-Instruct q4f16 (first run downloads weights, then cached)...");const m=await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");try{_gen=await m.pipeline("text-generation","onnx-community/Qwen2.5-0.5B-Instruct",{dtype:"q4f16",device:"webgpu"});log("Model loaded on WebGPU","ok");}catch(e){log("WebGPU unavailable, falling back to WASM: "+e.message,"err");_gen=await m.pipeline("text-generation","onnx-community/Qwen2.5-0.5B-Instruct",{dtype:"q4",device:"wasm"});}return _gen;} async function chat(prompt){
+ return Sentry.startSpan({op:"gen_ai.chat",name:"chat "+MODEL,attributes:{"gen_ai.operation.name":"chat","gen_ai.request.model":MODEL,"gen_ai.provider.name":"transformers.js-local","gen_ai.agent.name":AGENT,"gen_ai.system_instructions":"You are a bounty triage agent. Be concise and only use data given to you.","gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:prompt}]}])}},async span=>{
   const t0=performance.now();
-  const resp=await puter.ai.chat(prompt,{model:MODEL});const text=String(resp&&resp.message?resp.message.content:resp).trim();if(resp&&resp.usage){span.setAttributes({"gen_ai.usage.input_tokens":resp.usage.prompt_tokens||estTokens(prompt),"gen_ai.usage.output_tokens":resp.usage.completion_tokens||estTokens(text)});}
-  /* provider: Puter guest free tier, no API key */
+  const gen=await ensureModel();const out=await gen([{role:"system",content:"You are a concise assistant."},{role:"user",content:prompt}],{max_new_tokens:90,temperature:0.2,do_sample:true});const text=String(out[0].generated_text[out[0].generated_text.length-1].content).trim();
+  /* provider: local Transformers.js, no API key; tokens estimated */
   
   span.setAttributes({"gen_ai.response.model":MODEL,"gen_ai.output.messages":JSON.stringify([{role:"assistant",parts:[{type:"text",content:text}]}]),"gen_ai.response.finish_reasons":JSON.stringify(["stop"]),"gen_ai.usage.input_tokens":estTokens(prompt),"gen_ai.usage.output_tokens":estTokens(text),"bounty.latency_ms":Math.round(performance.now()-t0),"bounty.tokens_estimated":true});
   log("gen_ai.chat "+MODEL+" - "+Math.round(performance.now()-t0)+"ms, ~"+estTokens(text)+" output tokens (estimated)","ok");
@@ -46,7 +46,7 @@ async function run(){
   const verdict=await Sentry.startSpan({op:"gen_ai.invoke_agent",name:"invoke_agent "+AGENT,attributes:{"gen_ai.operation.name":"invoke_agent","gen_ai.agent.name":AGENT,"gen_ai.input.messages":JSON.stringify([{role:"user",parts:[{type:"text",content:goal}]}]),"bounty.scenario":scenario}},async span=>{
    const ctx=span.spanContext();document.getElementById("trace").innerHTML="Sentry trace ID: <code>"+ctx.traceId+"</code>";
    log("gen_ai.invoke_agent "+AGENT+" - trace "+ctx.traceId);
-   const plan=await chat("In one sentence, how should I rank coding contests by prize and deadline?");
+   await tool("load_model","Load local Qwen model weights",{model:MODEL},async()=>{await ensureModel();return{model:MODEL,local:true};});const plan=await chat("In one sentence, how should I rank coding contests by prize and deadline?");
    log("Plan: "+plan);
    if(scenario==="broken"){
      try{await tool("fetch_source","Fetch the bounty source page",{url:"https://dev.to/challenges/does-not-exist-xyz"},async()=>{const r=await fetch("https://dev.to/challenges/does-not-exist-xyz");if(!r.ok)throw new Error("source HTTP "+r.status);return await r.text();});}
